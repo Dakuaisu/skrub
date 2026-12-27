@@ -171,3 +171,169 @@ def test_duplicate_names(df_module):
     out_1 = joiner.fit_transform(df_module.example_dataframe)
     out_2 = joiner.transform(df_module.example_dataframe)
     assert ns.column_names(out_1) == ns.column_names(out_2)
+
+
+@pytest.mark.parametrize("max_dist", [0.1, np.inf])
+def test_missing_keys_do_not_match(df_module, max_dist):
+    main = df_module.make_dataframe({"A": [None, "hollywood", "beverly", None]})
+    aux = df_module.make_dataframe(
+        {"A": [None, "hollywood", "beverly", None], "val": [10, 20, 30, 40]}
+    )
+    joiner = Joiner(aux, key="A", suffix="_aux", max_dist=max_dist)
+    out_ft = joiner.fit_transform(main)
+    out_t = joiner.transform(main)
+    df_module.assert_frame_equal(out_ft, out_t)
+
+    assert_array_equal(
+        ns.to_numpy(ns.col(out_ft, "skrub_Joiner_match_accepted")),
+        [False, True, True, False],
+    )
+    dist = ns.to_numpy(ns.col(out_ft, "skrub_Joiner_distance"))
+    rescaled = ns.to_numpy(ns.col(out_ft, "skrub_Joiner_rescaled_distance"))
+    assert np.isnan(dist[0]) and np.isnan(dist[3])
+    assert np.isnan(rescaled[0]) and np.isnan(rescaled[3])
+    assert dist[1] == 0.0 and dist[2] == 0.0
+    assert rescaled[1] == 0.0 and rescaled[2] == 0.0
+
+    assert_array_equal(
+        ns.to_numpy(ns.is_null(ns.col(out_ft, "A_aux"))),
+        [True, False, False, True],
+    )
+    assert_array_equal(
+        ns.to_numpy(ns.is_null(ns.col(out_ft, "val_aux"))),
+        [True, False, False, True],
+    )
+    assert ns.to_list(ns.col(out_ft, "A_aux"))[1:3] == ["hollywood", "beverly"]
+    assert ns.to_list(ns.col(out_ft, "val_aux"))[1:3] == [20, 30]
+
+
+@pytest.mark.parametrize("max_dist", [0.1, np.inf])
+@pytest.mark.parametrize("dtype", [object, "string"])
+def test_missing_keys_nan_pandas(max_dist, dtype):
+    missing = np.nan if dtype is object else pd.NA
+    main = pd.DataFrame({"A": pd.Series([missing, "hollywood"], dtype=dtype)})
+    aux = pd.DataFrame(
+        {
+            "A": pd.Series([missing, "hollywood", "beverly"], dtype=dtype),
+            "val": [10, 20, 30],
+        }
+    )
+    out = Joiner(aux, key="A", suffix="_aux", max_dist=max_dist).fit_transform(main)
+    assert_array_equal(out["skrub_Joiner_match_accepted"].to_numpy(), [False, True])
+    assert np.isnan(out["skrub_Joiner_distance"].iloc[0])
+    assert np.isnan(out["skrub_Joiner_rescaled_distance"].iloc[0])
+    assert pd.isna(out["A_aux"].iloc[0])
+    assert pd.isna(out["val_aux"].iloc[0])
+    assert out["A_aux"].iloc[1] == "hollywood"
+    assert out["val_aux"].iloc[1] == 20
+
+
+@pytest.mark.parametrize("max_dist", [0.1, np.inf])
+def test_missing_keys_all_null_aux(df_module, max_dist):
+    main = df_module.make_dataframe({"A": ["France", None, "Germany"]})
+    aux = df_module.make_dataframe({"A": [None, None], "val": [1, 2]})
+    joiner = Joiner(aux, key="A", suffix="_aux", max_dist=max_dist)
+    out_ft = joiner.fit_transform(main)
+    out_t = joiner.transform(main)
+    df_module.assert_frame_equal(out_ft, out_t)
+
+    assert_array_equal(
+        ns.to_numpy(ns.col(out_ft, "skrub_Joiner_match_accepted")),
+        [False, False, False],
+    )
+    assert np.all(np.isnan(ns.to_numpy(ns.col(out_ft, "skrub_Joiner_distance"))))
+    assert np.all(
+        np.isnan(ns.to_numpy(ns.col(out_ft, "skrub_Joiner_rescaled_distance")))
+    )
+    assert_array_equal(
+        ns.to_numpy(ns.is_null(ns.col(out_ft, "val_aux"))), [True, True, True]
+    )
+
+
+@pytest.mark.parametrize("max_dist", [0.1, np.inf])
+def test_missing_keys_all_null_main(df_module, max_dist):
+    main = df_module.make_dataframe({"A": [None, None]})
+    aux = df_module.make_dataframe({"A": ["France", "Germany"], "val": [1, 2]})
+    joiner = Joiner(aux, key="A", suffix="_aux", max_dist=max_dist)
+    out_ft = joiner.fit_transform(main)
+    out_t = joiner.transform(main)
+    df_module.assert_frame_equal(out_ft, out_t)
+
+    assert_array_equal(
+        ns.to_numpy(ns.col(out_ft, "skrub_Joiner_match_accepted")), [False, False]
+    )
+    assert np.all(np.isnan(ns.to_numpy(ns.col(out_ft, "skrub_Joiner_distance"))))
+    assert np.all(
+        np.isnan(ns.to_numpy(ns.col(out_ft, "skrub_Joiner_rescaled_distance")))
+    )
+    assert_array_equal(
+        ns.to_numpy(ns.is_null(ns.col(out_ft, "val_aux"))), [True, True]
+    )
+
+
+def test_missing_keys_empty_string_does_not_match_null_aux(df_module):
+    main = df_module.make_dataframe({"A": ["", "France"]})
+    aux = df_module.make_dataframe(
+        {"A": [None, "France", "Germany"], "val": [99, 1, 2]}
+    )
+    out = Joiner(aux, key="A", suffix="_aux", max_dist=0.1).fit_transform(main)
+    assert_array_equal(
+        ns.to_numpy(ns.col(out, "skrub_Joiner_match_accepted")), [False, True]
+    )
+    assert ns.to_numpy(ns.is_null(ns.col(out, "val_aux")))[0]
+    assert ns.to_list(ns.col(out, "val_aux"))[1] == 1
+
+    out_inf = Joiner(aux, key="A", suffix="_aux", max_dist=np.inf).fit_transform(main)
+    assert ns.to_list(ns.col(out_inf, "val_aux"))[0] != 99
+    assert ns.to_list(ns.col(out_inf, "val_aux"))[1] == 1
+
+
+def test_missing_keys_pandas_non_default_index():
+    main = pd.DataFrame({"A": [None, "France"]}, index=[10, 20])
+    aux = pd.DataFrame(
+        {"A": [None, "Germany", "France"], "val": [0, 1, 2]}, index=[5, 4, 3]
+    )
+    out = Joiner(aux, key="A", suffix="_aux", max_dist=0.1).fit_transform(main)
+    assert_array_equal(out["skrub_Joiner_match_accepted"].to_numpy(), [False, True])
+    assert pd.isna(out["val_aux"].iloc[0])
+    assert out["val_aux"].iloc[1] == 2
+
+
+def test_missing_keys_multiple_columns(df_module):
+    main = df_module.make_dataframe(
+        {
+            "k1": ["France", "Germany", None, None],
+            "k2": [None, "Berlin", "Paris", None],
+        }
+    )
+    aux = df_module.make_dataframe(
+        {
+            "k1": ["France", "Germany", "Italy", None, None],
+            "k2": [None, "Berlin", "Rome", "Paris", None],
+            "val": [1, 2, 3, 4, 5],
+        }
+    )
+    out = Joiner(aux, key=["k1", "k2"], suffix="_aux", max_dist=np.inf).fit_transform(
+        main
+    )
+    assert_array_equal(
+        ns.to_numpy(ns.col(out, "skrub_Joiner_match_accepted")),
+        [False, True, False, False],
+    )
+    assert_array_equal(
+        ns.to_numpy(ns.is_null(ns.col(out, "val_aux"))),
+        [True, False, True, True],
+    )
+    assert ns.to_list(ns.col(out, "val_aux"))[1] == 2
+
+
+def test_missing_keys_numeric(df_module):
+    main = df_module.make_dataframe({"x": [None, 1.0, 10.0]})
+    aux = df_module.make_dataframe({"x": [None, 1.0, 10.0], "val": [0, 1, 2]})
+    out = Joiner(aux, key="x", suffix="_aux", max_dist=0.1).fit_transform(main)
+    assert_array_equal(
+        ns.to_numpy(ns.col(out, "skrub_Joiner_match_accepted")), [False, True, True]
+    )
+    assert np.isnan(ns.to_numpy(ns.col(out, "skrub_Joiner_distance"))[0])
+    assert ns.to_numpy(ns.is_null(ns.col(out, "val_aux")))[0]
+    assert ns.to_list(ns.col(out, "val_aux"))[1:] == [1, 2]

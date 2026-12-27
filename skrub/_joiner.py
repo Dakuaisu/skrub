@@ -40,6 +40,13 @@ _MATCHERS = {
 DEFAULT_REF_DIST = "random_pairs"
 
 
+def _missing_keys_mask(df, keys):
+    """Return a boolean array marking rows with any missing join key."""
+    return np.logical_or.reduce(
+        [sbd.to_numpy(sbd.is_null(sbd.col(df, k))).astype(bool) for k in keys]
+    )
+
+
 def _make_vectorizer(table, string_encoder, rescale):
     """Construct the transformer used to vectorize joining columns.
 
@@ -325,15 +332,22 @@ class Joiner(TransformerMixin, SkrubBaseEstimator):
         _join_utils.check_missing_columns(X, self._main_key, "'X' (the main table)")
         _join_utils.check_missing_columns(self._aux_table, self._aux_key, "'aux_table'")
         self._right_cols_renaming = f"{{}}{self.suffix}".format
-        self.vectorizer_ = _make_vectorizer(
-            s.select(self._aux_table, s.cols(*self._aux_key)),
-            self.string_encoder,
-            rescale=self.ref_dist != "no_rescaling",
-        )
-        aux = self.vectorizer_.fit_transform(
-            s.select(self._aux_table, s.cols(*self._aux_key))
-        )
-        self._matching.fit(aux)
+        aux_missing = _missing_keys_mask(self._aux_table, self._aux_key)
+        self._valid_aux_indices = np.flatnonzero(~aux_missing).astype("int64")
+        if len(self._valid_aux_indices) == 0:
+            self.vectorizer_ = None
+        else:
+            aux_keys = s.select(self._aux_table, s.cols(*self._aux_key))
+            valid_aux_keys = sbd.reset_index(
+                sbd.select_rows(aux_keys, self._valid_aux_indices)
+            )
+            self.vectorizer_ = _make_vectorizer(
+                valid_aux_keys,
+                self.string_encoder,
+                rescale=self.ref_dist != "no_rescaling",
+            )
+            aux = self.vectorizer_.fit_transform(valid_aux_keys)
+            self._matching.fit(aux)
         result = self._transform(X, y)
         self.all_outputs_ = sbd.column_names(result)
         return result
@@ -377,11 +391,35 @@ class Joiner(TransformerMixin, SkrubBaseEstimator):
         return sbd.set_column_names(result, self.all_outputs_)
 
     def _transform(self, X, y=None):
-        main = sbd.set_column_names(s.select(X, s.cols(*self._main_key)), self._aux_key)
-        main = self.vectorizer_.transform(main)
-        match_result = self._matching.match(main, self.max_dist_)
-        matching_col = match_result["index"].copy()
-        matching_col[~match_result["match_accepted"]] = -1
+        n_main = sbd.shape(X)[0]
+        matching_col = np.full(n_main, -1, dtype="int64")
+        distance = np.full(n_main, np.nan, dtype="float64")
+        rescaled_distance = np.full(n_main, np.nan, dtype="float64")
+        match_accepted = np.zeros(n_main, dtype=bool)
+
+        main_missing = _missing_keys_mask(X, self._main_key)
+        valid_main_indices = np.flatnonzero(~main_missing)
+
+        if len(self._valid_aux_indices) > 0 and len(valid_main_indices) > 0:
+            main_keys = sbd.set_column_names(
+                s.select(X, s.cols(*self._main_key)), self._aux_key
+            )
+            valid_main = sbd.reset_index(sbd.select_rows(main_keys, valid_main_indices))
+            valid_main = self.vectorizer_.transform(valid_main)
+            sub_match = self._matching.match(valid_main, self.max_dist_)
+            accepted = sub_match["match_accepted"]
+            mapped_indices = self._valid_aux_indices[sub_match["index"]].copy()
+            mapped_indices[~accepted] = -1
+            matching_col[valid_main_indices] = mapped_indices
+            distance[valid_main_indices] = sub_match["distance"]
+            rescaled_distance[valid_main_indices] = sub_match["rescaled_distance"]
+            match_accepted[valid_main_indices] = accepted
+
+        match_result = {
+            "distance": distance,
+            "rescaled_distance": rescaled_distance,
+            "match_accepted": match_accepted,
+        }
         token = _utils.random_string()
         left_key_name = f"skrub_left_key_{token}"
         right_key_name = f"skrub_right_key_{token}"
