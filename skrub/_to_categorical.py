@@ -15,9 +15,9 @@ class ToCategorical(SingleColumnTransformer):
     Parameters
     ----------
     accept_int : bool, default=False
-        How to handle numeric columns. If ``False``, no numeric
-        columns will be accepted. If ``True``, will convert integer
-        columns to categorical.
+        How to handle integer and boolean columns. If ``False``, only string
+        and categorical columns will be accepted. If ``True``, integer and
+        boolean columns will also be converted to categorical.
 
     Notes
     -----
@@ -33,8 +33,8 @@ class ToCategorical(SingleColumnTransformer):
     a polars column with dtype ``String``, is converted to a categorical
     column. Categorical columns are passed through.
 
-    If ``accept_int`` is set to ``True``, then integer columns are also
-    accepted and converted to categorical. The default value is ``False``.
+    If ``accept_int`` is set to ``True``, then integer and boolean columns are
+    also accepted and converted to categorical. The default value is ``False``.
 
     Any other type of column is rejected by raising a ``RejectColumn``
     exception. **Note:** the ``TableVectorizer`` only sends string or
@@ -99,7 +99,7 @@ class ToCategorical(SingleColumnTransformer):
         ...
     skrub.core.RejectColumn: Column 'c' does not contain only strings...
 
-    Unless ``accept_int`` is set to ``True``, in which case integer
+    Unless ``accept_int`` is set to ``True``, in which case integer and boolean
     columns are accepted:
 
     >>> to_cat = ToCategorical(accept_int=True)
@@ -189,11 +189,13 @@ class ToCategorical(SingleColumnTransformer):
         self.all_outputs_ = [sbd.name(column)]
         if sbd.is_categorical(column):
             return column
-        if sbd.is_string(column) or (sbd.is_integer(column) and self.accept_int):
+        if sbd.is_string(column) or (
+            (sbd.is_integer(column) or sbd.is_bool(column)) and self.accept_int
+        ):
             return sbd.to_categorical(column)
         raise RejectColumn(
             f"Column {sbd.name(column)!r} does not contain only strings "
-            "or only integers (if accept_int is True)."
+            "or only integers or booleans (if accept_int is True)."
         )
 
     def transform(self, column):

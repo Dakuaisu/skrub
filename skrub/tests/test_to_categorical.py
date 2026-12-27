@@ -15,7 +15,9 @@ def test_to_categorical(df_module):
     assert ToCategorical().fit(out).transform(out) is out
     # non-string, non-categorical columns are rejected
     f = df_module.make_column("c", [1.1, 2.2, None])
-    with pytest.raises(RejectColumn, match=".*only strings or only integers.*"):
+    with pytest.raises(
+        RejectColumn, match=".*only strings or only integers or booleans.*"
+    ):
         ToCategorical().fit(f)
     # default behaviour accepts string columns
     expected = sbd.to_categorical(s)
@@ -37,12 +39,27 @@ def test_to_categorical(df_module):
     )
 
 
+@pytest.mark.parametrize("values", [[True, False], [True, False, None]])
+def test_to_categorical_bool(df_module, values):
+    b = df_module.make_column("c", values)
+    assert sbd.is_bool(b)
+    expected = sbd.to_categorical(b)
+    out_ft = ToCategorical(accept_int=True).fit_transform(b)
+    assert sbd.is_categorical(out_ft)
+    df_module.assert_column_equal(out_ft, expected)
+    out_t = ToCategorical(accept_int=True).fit(b).transform(b)
+    assert sbd.is_categorical(out_t)
+    df_module.assert_column_equal(out_t, expected)
+
+
 @pytest.mark.parametrize(
     "accept_int,values",
     [
         (False, [1.1, 2.2, None]),  # float rejected always
         (True, [1.1, 2.2, None]),  # float rejected always
         (False, [1, 2, None]),  # int rejected when accept_int=False
+        (False, [True, False]),  # bool rejected when accept_int=False
+        (False, [True, False, None]),  # bool w/ nulls rejected when accept_int=False
         ("Wrong", [1, 2, None]),  # wrong type rejected
     ],
 )
@@ -50,8 +67,21 @@ def test_to_categorical_reject(df_module, accept_int, values):
     # reject columns based on accept_int parameter
     col = df_module.make_column("c", values)
     if isinstance(accept_int, bool):
-        with pytest.raises(RejectColumn, match=".*does not contain only strings*"):
+        with pytest.raises(
+            RejectColumn,
+            match=".*does not contain only strings or only integers or booleans.*",
+        ):
             ToCategorical(accept_int=accept_int).fit_transform(col)
     else:
         with pytest.raises(TypeError, match="Expected `accept_int` to be*"):
             ToCategorical(accept_int=accept_int)
+
+
+@pytest.mark.parametrize("values", [[True, "a"], [True, 1]])
+def test_to_categorical_mixed_object_rejected(pd_module, values):
+    col = pd_module.make_column("c", values)
+    with pytest.raises(
+        RejectColumn,
+        match=".*does not contain only strings or only integers or booleans.*",
+    ):
+        ToCategorical(accept_int=True).fit_transform(col)
