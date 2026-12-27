@@ -200,25 +200,16 @@ class DropCols(TransformerMixin, SkrubBaseEstimator):
 class Drop(SingleColumnTransformer):
     """Drop the selected DataFrame's column unconditionally.
 
-    The other columns are kept in their original order. A ``ValueError`` is raised if
-    any of the provided column names are not in the dataframe.
+    The other columns are kept in their original order.
     This transformer is different from :class:`DropCols` in that it is designed
     to be used with other transformers, for example to remove all columns with a
     given type from a transformation.
 
-
-    Parameters
-    ----------
-    cols : list of str, str or :ref:`selector <selectors_ref>`
-        The columns to drop, or a selector. A single column name can be passed as a
-        ``str``: ``"col_name"`` is the same as ``["col_name"]``. See the
-        :ref:`selectors <user_guide_selectors>` user guide for more info on selectors.
-
     See Also
     --------
-    DropCols : drop columns by name, or skrub selectors.
-    ApplyToCols: Can be used to Apply a transformer to selected columns in a dataframe.
-    TableVectorizer: Transform a dataframe to a numeric (vectorized) representation.
+    DropCols : Drop columns by name, or skrub selectors.
+    ApplyToCols : Apply a transformer to selected columns in a dataframe.
+    TableVectorizer : Transform a dataframe to a numeric (vectorized) representation.
 
     Examples
     --------
@@ -245,12 +236,37 @@ class Drop(SingleColumnTransformer):
 
     Here, only the "text" column is vectorized, and the "num" column is dropped
     entirely.
-
     """
 
     def fit_transform(self, column, y=None):
+        """Fit the transformer and drop the column.
+
+        Parameters
+        ----------
+        column : pandas or polars Series
+            The input column to drop.
+        y : None
+            Ignored.
+
+        Returns
+        -------
+        list
+            An empty list, indicating that the column is dropped.
+        """
         self.all_outputs_ = []
         return []
 
     def transform(self, column):
+        """Drop the column.
+
+        Parameters
+        ----------
+        column : pandas or polars Series
+            The input column to drop.
+
+        Returns
+        -------
+        list
+            An empty list, indicating that the column is dropped.
+        """
         return []

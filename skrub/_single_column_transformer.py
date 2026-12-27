@@ -38,8 +38,13 @@ _SINGLE_COL_NOTE = (
 class RejectColumn(ValueError):
     """Used by single-column transformers to indicate they do not apply to a column.
 
+    A :class:`SingleColumnTransformer` can raise ``RejectColumn`` to signal
+    that it cannot handle a given column, allowing callers such as
+    :class:`ApplyToCols` (with ``allow_reject=True``) to pass the column
+    through unchanged instead of failing.
+
     Examples
-    ----------
+    --------
     A :class:`SingleColumnTransformer` can raise ``RejectColumn`` exceptions
     to indicate it cannot handle a given column.
 
@@ -228,12 +233,12 @@ class SingleColumnTransformer(SkrubBaseEstimator):
         """Get the output feature names.
 
         Parameters
-        -----------
+        ----------
         input_features : array-like of str, default=None
             Input feature names. Ignored.
 
         Returns
-        --------
+        -------
         list of str
             The names of the output features.
         """
